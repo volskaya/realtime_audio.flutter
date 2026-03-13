@@ -305,6 +305,8 @@ class RealtimeAudio: NSObject {
   }
 
   func notifyRecorderVolume(_ volume: Float? = nil) {
+    if isDisposed || isDeinitialized { return }
+
     methodChannel.invokeMethod("recorderVolume", arguments: volume ?? -96.0)
   }
 }
