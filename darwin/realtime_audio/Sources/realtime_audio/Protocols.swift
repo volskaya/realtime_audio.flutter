@@ -1,3 +1,5 @@
+import Foundation
+
 protocol FlutterArguments: Codable {}
 protocol FlutterResponse: Codable {}
 

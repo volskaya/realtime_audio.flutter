@@ -1,3 +1,5 @@
+import Foundation
+
 struct CancelledError: LocalizedError {
   public var errorDescription: String { "Cancelled." }
 }
