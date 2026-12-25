@@ -1,4 +1,4 @@
-## 0.0.12+lovelder.1 (fork)
+## Unreleased
 
 * Fix Android AudioRecord read vs stop/release races by running all AudioRecord calls on a single HandlerThread with generation guards
 * Route all MethodChannel invocations through a main-thread + isDisposed guarded sender and detach handler on dispose
