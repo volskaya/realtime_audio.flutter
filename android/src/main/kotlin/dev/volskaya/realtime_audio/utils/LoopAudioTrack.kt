@@ -19,62 +19,68 @@ class LoopAudioTrack(
   sessionId
 ) {
   private var playingId: String? = null
+  @Volatile
   private var playingBytes: ByteArray? = null
-  private var playingBytesLoop: Boolean = false
+  @Volatile
+  private var playingLoop = false
+  @Volatile
   private var thread: Thread? = null
 
-  private val bitRatio: Int get() = format.getBitRatio()
-  private val dataPlaybackHeadPosition: Int get() = playbackHeadPosition * bitRatio
+  val bitRatio: Int get() = format.getBitRatio()
+  private val dataPlaybackHeadPosition: Int get() = runCatching { playbackHeadPosition * bitRatio }.getOrDefault(0)
 
   val bytes: ByteArray?
-    get() {
-      return playingBytes
-    }
+    get() = playingBytes
 
   fun queue(id: String, data: ByteArray, loop: Boolean) {
-    runCatching {
-      stop()
-    }
-
+    stop()
     playingId = id
     playingBytes = data
-    playingBytesLoop = loop
+    playingLoop = loop
   }
 
   override fun play() {
-    val bytes = playingBytes ?: return // Nothing to play
+    val data = playingBytes ?: return
+    if (data.isEmpty() || thread != null) return
 
-    super.play()
-    thread = thread ?: Thread {
-      val currentThread = Thread.currentThread()
-      val resumeOffset: Int = dataPlaybackHeadPosition % bytes.size
-      val data = if (resumeOffset > 0) bytes.copyOfRange(resumeOffset, bytes.size) else bytes
+    runCatching { super.play() }
+    val newThread = Thread {
+      val worker = Thread.currentThread()
+      val resumeOffset = dataPlaybackHeadPosition % data.size
+      val startData = if (resumeOffset > 0) data.copyOfRange(resumeOffset, data.size) else data
 
-      while (currentThread == thread && !currentThread.isInterrupted && playState == PLAYSTATE_PLAYING) {
-        write(data, 0, data.size)
-        if (currentThread != thread || currentThread.isInterrupted || !playingBytesLoop) break
+      while (thread == worker && !worker.isInterrupted && isPlayingSafely()) {
+        val written = runCatching { write(startData, 0, startData.size) }.getOrDefault(-1)
+        if (written < 0 || !playingLoop) break
       }
 
-      if (currentThread == thread && !currentThread.isInterrupted) {
-        stop()
-      }
-    }.also { it.start() }
+      if (thread == worker && !worker.isInterrupted) stop()
+    }
+    thread = newThread
+    newThread.start()
   }
+
+  private fun isPlayingSafely(): Boolean =
+    runCatching { playState == PLAYSTATE_PLAYING }.getOrDefault(false)
 
   override fun pause() {
     thread?.interrupt()
     thread = null
-    super.pause()
+    runCatching { super.pause() }
   }
 
   override fun stop() {
-    thread?.interrupt()
+    val activeThread = thread
     thread = null
     playingId = null
     playingBytes = null
-    playingBytesLoop = false
-    super.pause()
-    super.flush()
-    super.stop()
+    playingLoop = false
+    activeThread?.interrupt()
+    runCatching { super.pause() }
+    runCatching { super.flush() }
+    runCatching { super.stop() }
+    if (activeThread != null && activeThread != Thread.currentThread()) {
+      runCatching { activeThread.join(200) }
+    }
   }
 }
