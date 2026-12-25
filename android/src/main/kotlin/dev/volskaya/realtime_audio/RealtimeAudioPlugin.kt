@@ -1,37 +1,36 @@
 package dev.volskaya.realtime_audio
 
-import io.flutter.embedding.engine.plugins.FlutterPlugin
-import io.flutter.plugin.common.MethodCall
-import io.flutter.plugin.common.MethodChannel
-import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
-val scope: CoroutineScope get() = MainScope()
-
-class RealtimeAudioPlugin : FlutterPlugin, MethodCallHandler, PluginRegistry.RequestPermissionsResultListener,
+class RealtimeAudioPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, PluginRegistry.RequestPermissionsResultListener,
   ActivityAware {
 
   private var context: Context? = null
   private var activity: Activity? = null
   private var methodChannel: MethodChannel? = null
   private var binaryMessenger: BinaryMessenger? = null
-  private var realtimeAudios: MutableMap<String, RealtimeAudio> = mutableMapOf()
+  private var pluginScope: CoroutineScope = MainScope()
+  private val realtimeAudios: MutableMap<String, RealtimeAudio> = mutableMapOf()
 
   override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
     context = binding.applicationContext
@@ -45,6 +44,10 @@ class RealtimeAudioPlugin : FlutterPlugin, MethodCallHandler, PluginRegistry.Req
   override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
     methodChannel?.setMethodCallHandler(null)
     disposeAllInstances()
+    pluginScope.cancel()
+    methodChannel = null
+    binaryMessenger = null
+    context = null
   }
 
   override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -107,7 +110,7 @@ class RealtimeAudioPlugin : FlutterPlugin, MethodCallHandler, PluginRegistry.Req
 
       "requestRecordPermission" -> {
         RequestRecorderPermissionArguments.fromMethodCall(call)
-        value = scope.launch {
+        value = pluginScope.launch {
           val permission = requestRecordPermission()
           val response = RequestRecorderPermissionResponse(
             permission = permission
